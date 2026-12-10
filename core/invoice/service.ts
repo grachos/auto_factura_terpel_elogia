@@ -251,7 +251,16 @@ export async function computeInvoicePlan(deps: InvoiceDeps, reconRunId: string, 
     rows.rows.filter((r) => r.remesa_code).map((r) => normRemesa(r.remesa_code)).filter((c, i, a) => a.indexOf(c) !== a.lastIndexOf(c)),
   );
   // Producto desde la CONSULTA de la remesa (Home_111), con la cuenta web (lectura).
-  const wantHome = [...new Set(rows.rows.filter((r) => r.remesa_code && r.chosen_record_id && ['EXACT', 'MATCH_WITH_DIFFERENCES'].includes(r.rstatus)).map((r) => r.remesa_code as string))];
+  // Solo se lee la consulta de las remesas que pasarían los demás filtros: leer todas las del rango (incluidas las ya
+  // facturadas) agotaba el presupuesto de tiempo y dejaba sin producto a las nuevas («incompleta»).
+  const couldInvoice = (r: CandRow): boolean => {
+    if (!r.remesa_code || !r.chosen_record_id || !['EXACT', 'MATCH_WITH_DIFFERENCES'].includes(r.rstatus)) return false;
+    if (!(Number(r.vol) > 0) || (r.client_nit ?? '').replace(/\D/g, '') !== nit || (r.sstatus ?? '').toUpperCase() !== 'CUMPLIDO') return false;
+    if ((r.invoice ?? '') !== '' || activeBy.has(normRemesa(r.remesa_code))) return false;
+    if (r.rstatus !== 'EXACT' && r.adj_status !== 'applied') return false;
+    return !dupRemesa.has(normRemesa(r.remesa_code));
+  };
+  const wantHome = [...new Set(rows.rows.filter(couldInvoice).map((r) => r.remesa_code as string))];
   const homes = deps.homeReader && !view ? await deps.homeReader.readMany(wantHome, null, 40_000) : new Map<string, RemesaState | { error: string }>();
   const ex = (category: string, r: CandRow, extra?: string): void => {
     excluded.push({ category, transportNumber: r.transport_number, remesaCode: r.remesa_code, reason: `${EXCLUDED_TEXT[category] ?? category}${extra ? `: ${extra}` : ''}` });
