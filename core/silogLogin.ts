@@ -7,7 +7,8 @@ import type { AppContext } from './context.js';
 import { AppError } from './errors.js';
 import { log } from './logger.js';
 import type { AppRole } from './permissions.js';
-import { permissionsOf } from './permissions.js';
+import { can, permissionsOf } from './permissions.js';
+import { rememberPasswordOnLogin } from './users.js';
 
 export interface SilogLoginInput {
   usuario: unknown;
@@ -67,6 +68,10 @@ export async function silogLogin(ctx: AppContext, input: SilogLoginInput): Promi
     `update app_users set last_login_at = now(), display_name = coalesce($2, display_name), company = coalesce($3, company), updated_at = now() where id = $1`,
     [user.id, res.name, res.company],
   );
+  // Quien factura deja su clave cifrada: las facturas salen a nombre de su propio usuario de Silogtran.
+  if (can(user.role, 'invoices.manage')) {
+    await rememberPasswordOnLogin(ctx.db, { encryptionKey: ctx.config.security.encryptionKey }, { id: user.id, silogUser: user.silog_user }, input.clave);
+  }
   await audit(ctx.db, user.id, 'auth.silog_login', 'app_user', user.id, {});
   log('auth.silog_login', { userId: user.id });
   const token = await issueAppToken(ctx.config.security.appSessionSecret, { id: user.id, role: user.role, silogUser: user.silog_user, sessionVersion: user.session_version });

@@ -219,7 +219,12 @@ describe('facturación 4a', () => {
   });
 
   it('escritor real: lista permitida, ensayo obligatorio, lote desactivado por defecto, parada ante incierto y reanudación', async () => {
-    await ctx.db.query(`insert into silog_credentials (purpose, silog_user, password_enc) values ('adjust','facturador','x')`);
+    // Cada persona factura con SU usuario de Silogtran (no con la cuenta de servicio).
+    await ctx.db.query(`insert into silog_credentials (purpose, silog_user, password_enc) values ('adjust','servicio','x')`);
+    for (const [id, u] of [['00000000-0000-4000-8000-0000000000a4', 'ana.factura'], ['00000000-0000-4000-8000-0000000000a2', 'admin.silog']]) {
+      await ctx.db.query(`insert into app_users (id, silog_user, role) values ($1,$2,'facturacion') on conflict do nothing`, [id, u]);
+      await ctx.db.query(`insert into silog_credentials (user_id, silog_user, password_enc) values ($1,$2,'x')`, [id, u]);
+    }
     const fake = new FakeWebWriter(rows);
     ctx.invoiceWebWriter = fake;
     expect((await settings({ writerMode: 'web', writerAllowlist: ['3'] })).status).toBe(200);
@@ -253,6 +258,8 @@ describe('facturación 4a', () => {
     expect(j<{ status: string }>(await call('POST', `/api/invoices/${e3.id}/check`, tok.fact)).status).toBe('uncertain');
     rows.find((r) => r.remesa_codigo === 3)!.factura = 'FE-3';
     expect(j<{ status: string; invoiceNumber: string }>(await call('POST', `/api/invoices/${e3.id}/check`, tok.fact))).toMatchObject({ status: 'issued', invoiceNumber: 'FE-3' });
+    // La factura queda registrada con el usuario de Silogtran de quien la emitió, no con la cuenta de servicio.
+    expect((await ctx.db.query<{ account_user: string }>(`select account_user from invoices where id = $1`, [e3.id])).rows[0]?.account_user).toBe('ana.factura');
     expect((await call('POST', `/api/invoices/${e3.id}/resolve`, tok.fact, { outcome: 'issued', invoiceNumber: '1', note: 'x' })).status).toBe(403);
     // lote real: activado → la corrida se detiene ante un resultado incierto y se reanuda después
     rows.find((r) => r.remesa_codigo === 3)!.factura = null;

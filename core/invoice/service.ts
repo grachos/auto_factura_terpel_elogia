@@ -332,11 +332,11 @@ export async function buildInvoicePlan(deps: InvoiceDeps, reconRunId: string, ac
     eligible.push(await getInvoice(deps.db, id));
   }
   await audit(deps.db, actor, 'invoice.plan', 'reconciliation_run', reconRunId, { eligible: eligible.length, excluded: plan.excluded.length, writer: plan.writer.mode });
-  return { reconRunId, writer: plan.writer, eligible, excluded: plan.excluded };
+  return { reconRunId, writer: plan.writer, eligible, excluded: plan.excluded, account: await billingAccount(deps.db, actor) };
 }
 
 /** Vista SIN efectos (GET): facturas ya existentes del rango de la conciliación (cualquier estado) + excluidas con motivo + cuántas elegibles faltan por planificar. No lee Home_111. */
-export async function viewInvoicePlan(deps: InvoiceDeps, reconRunId: string): Promise<InvoicePlanDto> {
+export async function viewInvoicePlan(deps: InvoiceDeps, reconRunId: string, actor: string | null = null): Promise<InvoicePlanDto> {
   const plan = await computeInvoicePlan(deps, reconRunId, true);
   const run = await deps.db.query<{ from: string; to: string }>(`select to_char(date_from,'YYYY-MM-DD') as "from", to_char(date_to,'YYYY-MM-DD') as "to" from reconciliation_runs where id = $1`, [reconRunId]);
   const rr = run.rows[0];
@@ -347,14 +347,17 @@ export async function viewInvoicePlan(deps: InvoiceDeps, reconRunId: string): Pr
     const ex = await deps.db.query('select 1 from invoices where idempotency_key = $1', [keyOf(c)]);
     if (ex.rowCount === 0) unplanned += 1;
   }
-  return { reconRunId, writer: plan.writer, eligible: rows.rows.map(toInvoiceDto), excluded: plan.excluded, unplanned };
+  return { reconRunId, writer: plan.writer, eligible: rows.rows.map(toInvoiceDto), excluded: plan.excluded, unplanned, account: await billingAccount(deps.db, actor) };
 }
 
 // ---- Ensayo / emisión -------------------------------------------------------------------------------------------
-async function billingAccount(db: Db): Promise<string | null> {
-  const r = await db.query<{ silog_user: string }>(`select silog_user from silog_credentials where purpose in ('invoice','adjust') order by (purpose = 'invoice') desc limit 1`);
+/** Usuario de Silogtran de la persona que factura (su clave queda guardada, cifrada, al iniciar sesión). */
+export async function billingAccount(db: Db, actor: string | null): Promise<string | null> {
+  if (!actor) return null;
+  const r = await db.query<{ silog_user: string }>(`select silog_user from silog_credentials where user_id::text = $1`, [actor]);
   return r.rows[0]?.silog_user ?? null;
 }
+const NO_ACCOUNT = 'Su usuario no tiene la clave de Silogtran guardada en la app: cierre sesión y vuelva a entrar con su usuario y clave de Silogtran (la factura sale a nombre de quien la hace)';
 
 const hashOf = (r: InvoiceRequest): string => createHash('sha256').update(JSON.stringify([normRemesa(r.remesaCode), r.expectedFreight, r.observation, r.purchaseOrder, r.product, r.params])).digest('hex');
 
@@ -392,7 +395,7 @@ export async function rehearseInvoice(deps: InvoiceDeps, actor: string, id: stri
   const row = await loadInvoice(deps.db, id);
   if (!['eligible', 'rehearsed', 'failed', 'skipped'].includes(row.status)) throw new AppError(409, 'INVALID_TRANSITION', `No se ensaya una factura en estado ${row.status}`);
   checkAllowed(deps, row);
-  if (deps.writer.kind === 'web' && !(await billingAccount(deps.db))) throw new AppError(409, 'INVOICE_ACCOUNT_NOT_CONFIGURED', 'No hay cuenta de facturación configurada (Usuarios → Cuenta de ajustes/facturación)');
+  if (deps.writer.kind === 'web' && !(await billingAccount(deps.db, actor))) throw new AppError(409, 'PERSONAL_CREDENTIAL_MISSING', NO_ACCOUNT);
   const req = await requestOf(deps.db, row);
   const checks: { name: string; ok: boolean; detail?: string }[] = [];
   // Del informe solo se exige: registro CUMPLIDO y sin factura.
@@ -438,8 +441,8 @@ export async function issueInvoice(deps: InvoiceDeps, actor: string, id: string,
   if (row.status === 'uncertain') throw new AppError(409, 'UNCERTAIN', 'La emisión anterior quedó con resultado incierto: use "Consultar estado" antes de reintentar');
   if (['issued', 'simulated'].includes(row.status)) throw new AppError(409, 'ALREADY_ISSUED', 'Esta remesa ya fue facturada: no se factura dos veces');
   checkAllowed(deps, row);
-  const account = await billingAccount(deps.db);
-  if (deps.writer.kind === 'web' && !account) throw new AppError(409, 'INVOICE_ACCOUNT_NOT_CONFIGURED', 'No hay cuenta de facturación configurada (Usuarios → Cuenta de ajustes/facturación)');
+  const account = await billingAccount(deps.db, actor);
+  if (deps.writer.kind === 'web' && !account) throw new AppError(409, 'PERSONAL_CREDENTIAL_MISSING', NO_ACCOUNT);
   const req = await requestOf(deps.db, row);
   if (deps.writer.kind === 'web' && !(await lastRehearsal(deps.db, id, hashOf(req)))) {
     throw new AppError(409, 'REHEARSAL_REQUIRED', 'Antes de la emisión real hay que hacer el ensayo de esta factura (sin cambios) y que pase todas las comprobaciones');

@@ -284,13 +284,29 @@ describe('usuarios, ingreso con Silogtran y credenciales (API)', () => {
     await db.close();
   });
 
+  it('al iniciar sesión, quien puede facturar deja su clave cifrada (para facturar a su nombre); los demás no', async () => {
+    const users = j<{ users: { id: string; silogUser: string }[] }>(await call('GET', '/api/users', tok.admin)).users;
+    const id = (u: string): string => (users.find((x) => x.silogUser === u) as { id: string }).id;
+    await ctx.db.query('delete from silog_credentials where user_id is not null');
+    expect((await silog('ana.fact', PASS_ANA, '10.9.0.1')).status).toBe(200);
+    expect((await silog('beto.op', 'Clave-Beto', '10.9.0.2')).status).toBe(200);
+    const rows = (await ctx.db.query<{ user_id: string; silog_user: string; password_enc: string; last_test_ok: boolean }>('select user_id, silog_user, password_enc, last_test_ok from silog_credentials where user_id is not null')).rows;
+    expect(rows.map((r) => r.user_id)).toEqual([id('ana.fact')]);
+    expect(rows[0]).toMatchObject({ silog_user: 'ana.fact', last_test_ok: true });
+    expect(rows[0]?.password_enc).not.toContain(PASS_ANA);
+    // Una clave rechazada por Silogtran no se guarda ni reemplaza la anterior.
+    const before = rows[0]?.password_enc;
+    expect((await silog('ana.fact', 'otra-mala', '10.9.0.3')).status).toBe(401);
+    expect((await ctx.db.query<{ password_enc: string }>('select password_enc from silog_credentials where user_id = $1', [id('ana.fact')])).rows[0]?.password_enc).toBe(before);
+  });
+
   it('contraseña guardada: cifrada, nunca devuelta, probar conexión, sin secretos en BD/API/logs/auditoría', async () => {
     const users = j<{ users: { id: string; silogUser: string }[] }>(await call('GET', '/api/users', tok.admin)).users;
     const ana = users.find((u) => u.silogUser === 'ana.fact') as { id: string };
     const put = await call('PUT', `/api/users/${ana.id}/credential`, tok.admin, { password: PASS_ANA });
     expect(put.status).toBe(200);
     expect(j<{ hasStoredPassword: boolean }>(put).hasStoredPassword).toBe(true);
-    const raw = (await ctx.db.query<{ password_enc: string }>('select password_enc from silog_credentials')).rows[0]?.password_enc as string;
+    const raw = (await ctx.db.query<{ password_enc: string }>('select password_enc from silog_credentials where user_id = $1', [ana.id])).rows[0]?.password_enc as string;
     expect(raw.startsWith('v1:')).toBe(true);
     expect(raw).not.toContain(PASS_ANA);
     const test = await call('POST', `/api/users/${ana.id}/credential/test`, tok.admin);
@@ -299,7 +315,7 @@ describe('usuarios, ingreso con Silogtran y credenciales (API)', () => {
     // reemplazar por una clave que Silogtran rechaza: la prueba falla sin exponer datos
     await call('PUT', `/api/users/${ana.id}/credential`, tok.admin, { password: 'otra-clave-mala' });
     expect(j<{ ok: boolean }>(await call('POST', `/api/users/${ana.id}/credential/test`, tok.admin)).ok).toBe(false);
-    const row = (await ctx.db.query<{ last_test_ok: boolean }>('select last_test_ok from silog_credentials')).rows[0];
+    const row = (await ctx.db.query<{ last_test_ok: boolean }>('select last_test_ok from silog_credentials where user_id = $1', [ana.id])).rows[0];
     expect(row?.last_test_ok).toBe(false);
     // cuenta de servicio de ajustes
     expect((await call('PUT', '/api/service-credentials/otro', tok.admin, { silogUser: 'u', password: 'p' })).status).toBe(400);

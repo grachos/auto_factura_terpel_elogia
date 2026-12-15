@@ -453,7 +453,7 @@ export interface InvoiceDto {
 
 export interface InvoiceExcludedDto { category: string; transportNumber: string; remesaCode: string | null; reason: string }
 
-export interface InvoicePlanDto { reconRunId: string; writer: InvoiceWriterStatusDto; eligible: InvoiceDto[]; excluded: InvoiceExcludedDto[]; /** Solo en la vista: elegibles que aún no tienen fila (falta generar el plan). */ unplanned?: number }
+export interface InvoicePlanDto { reconRunId: string; writer: InvoiceWriterStatusDto; eligible: InvoiceDto[]; excluded: InvoiceExcludedDto[]; /** Solo en la vista: elegibles que aún no tienen fila (falta generar el plan). */ unplanned?: number; /** Usuario de Silogtran con el que factura quien consulta (null: no tiene la clave guardada). */ account?: string | null }
 
 export interface InvoiceRehearsalDto {
   invoiceId: string; simulated: boolean; writerKind: string; listing: InvoiceListingDto | null; amounts: InvoiceAmountsDto | null; observation: string; purchaseOrder: string;

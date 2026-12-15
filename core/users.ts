@@ -158,6 +158,23 @@ export async function saveUserPassword(db: Db, secrets: SecretsConfig, actor: st
   return getUser(db, userId);
 }
 
+/**
+ * Al iniciar sesión con Silogtran (clave recién verificada), quien puede facturar deja su clave guardada y cifrada:
+ * así cada factura se emite con SU usuario de Silogtran, y un cambio de clave se corrige solo en el siguiente ingreso.
+ * Nunca hace fallar el inicio de sesión.
+ */
+export async function rememberPasswordOnLogin(db: Db, secrets: SecretsConfig, user: { id: string; silogUser: string }, password: string): Promise<boolean> {
+  try {
+    const id = await upsertCredential(db, secrets, { userId: user.id }, user.silogUser, password, user.id);
+    await db.query('update silog_credentials set last_test_at=now(), last_test_ok=true where id=$1', [id]);
+    await audit(db, user.id, 'silog_credential.save_on_login', 'silog_credential', id, { owner: 'user', userId: user.id });
+    return true;
+  } catch (e) {
+    log('credential.save_on_login_failed', { error: e instanceof Error ? e.name : 'ERROR' });
+    return false;
+  }
+}
+
 export async function deleteUserPassword(db: Db, actor: string, userId: string): Promise<AppUserDto> {
   await getUser(db, userId);
   const r = await db.query<{ id: string }>('delete from silog_credentials where user_id = $1 returning id', [userId]);

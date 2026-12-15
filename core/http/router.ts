@@ -351,7 +351,7 @@ async function dispatchInvoice(
     allow: { all: settings.writerAllowAll, list: settings.writerAllowlist }, batchEnabled: settings.batchEnabled, homeReader: ctx.homeReader, verifyDelayMs: ctx.invoiceVerifyDelayMs,
   };
   if (a === 'reconciliations' && parts.length === 4 && parts[3] === 'view' && is('GET', '/reconciliations/:id/invoices/view')) {
-    return ok(await viewInvoicePlan(deps, uid(b)));
+    return ok(await viewInvoicePlan(deps, uid(b), session.userId));
   }
   if (a === 'reconciliations' && parts.length === 4 && parts[3] === 'plan' && is('POST', '/reconciliations/:id/invoices/plan')) {
     return ok(await buildInvoicePlan(deps, uid(b), session.userId));

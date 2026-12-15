@@ -13,6 +13,7 @@ import type { FillStep, InvoiceParams, ListingRowRaw } from './invoice.js';
 import { PradoPage } from './prado.js';
 import { homeNumber, readRemesaHome } from './remesa.js';
 import { openWebSession } from './session.js';
+import { AppError } from '../../errors.js';
 import type { WebWriterDeps } from './writer.js';
 
 const FACTURAR_TIMEOUT_MS = 45_000;
@@ -79,10 +80,10 @@ export class SilogtranWebInvoiceWriter implements InvoiceWriter {
   readonly simulated = false;
   constructor(private readonly deps: WebWriterDeps) {}
 
+  /** Cada factura se emite con el usuario de Silogtran de QUIEN la hace (no con una cuenta de servicio). */
   private async open(actor: string | null) {
-    const cred = await this.deps.db.query<{ purpose: string }>(`select purpose from silog_credentials where purpose in ('invoice','adjust') order by (purpose = 'invoice') desc limit 1`);
-    const purpose = (cred.rows[0]?.purpose ?? 'adjust') as 'invoice' | 'adjust';
-    return openWebSession({ db: this.deps.db, encryptionKey: this.deps.encryptionKey, baseUrl: this.deps.baseUrl, waf: this.deps.waf, fetchFn: this.deps.fetchFn?.() }, purpose, actor);
+    if (!actor) throw new AppError(409, 'PERSONAL_CREDENTIAL_MISSING', 'No se identificó al usuario que factura');
+    return openWebSession({ db: this.deps.db, encryptionKey: this.deps.encryptionKey, baseUrl: this.deps.baseUrl, waf: this.deps.waf, fetchFn: this.deps.fetchFn?.() }, { userId: actor }, actor);
   }
 
   /** GET + configuración + «Listar Remesas» (solo lectura). */

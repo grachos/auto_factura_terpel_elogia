@@ -101,6 +101,9 @@ export function Invoices({ me }: { me: MeDto }) {
         {real
           ? <div className="alert error" role="alert" data-testid="invoice-real-banner">EMISIÓN REAL de facturas en Silogtran. Remesas permitidas: {(plan ? plan.writer.allowAll : settings?.writerAllowAll) ? 'TODAS' : (plan?.writer.allowlist ?? settings?.writerAllowlist ?? []).join(', ') || '(ninguna)'}.</div>
           : <div className="alert warn" data-testid="invoice-sim-banner">MODO SIMULADO: no se emite ninguna factura real; Silogtran no se modifica.</div>}
+        {real && plan && (plan.account
+          ? <p className="muted" data-testid="invoice-account">Las facturas que usted emita salen a nombre de su usuario de Silogtran: <strong>{plan.account}</strong>.</p>
+          : <div className="alert warn" role="alert" data-testid="invoice-account-missing">Su usuario no tiene la clave de Silogtran guardada en la app, así que no puede emitir. Cierre sesión y vuelva a entrar con su usuario y clave de Silogtran.</div>)}
         <div className="row">
           <label>Conciliación
             <select value={reconId} onChange={(e) => setReconId(e.target.value)} data-testid="invoice-recon">
