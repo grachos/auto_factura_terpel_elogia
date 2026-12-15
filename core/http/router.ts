@@ -32,6 +32,7 @@ import { generateExport } from '../excel.js';
 import { log } from '../logger.js';
 import { audit } from '../audit.js';
 import { createRun, stepRun } from '../orchestrator.js';
+import { importEstadoCuenta, MAX_EXCEL_BYTES } from '../excelImport.js';
 import { getMailConfigDto, getRunDetail, getRunExports, listRunDtos } from '../queries.js';
 import { SignedUrlStorage } from '../storage/fs.js';
 import { SIGNED_URL_TTL_SECONDS } from '../storage/types.js';
@@ -275,6 +276,16 @@ async function dispatch(ctx: AppContext, req: HttpRequest, setRoute: (r: string)
         });
         return ok(run, 201);
       }
+    }
+    if (parts.length === 2 && b === 'excel' && is('POST', '/runs/excel')) {
+      requirePermission(session, 'import.run');
+      const body = asObject(req.body);
+      const fileName = str(body.fileName, 'fileName', 200);
+      const b64 = typeof body.contentBase64 === 'string' ? body.contentBase64 : '';
+      if (!/^[A-Za-z0-9+/=\s]+$/.test(b64)) throw new AppError(400, 'INVALID_FILE', 'Contenido del archivo no válido');
+      const data = Buffer.from(b64, 'base64');
+      if (data.length > MAX_EXCEL_BYTES) throw new AppError(413, 'FILE_TOO_LARGE', 'El archivo supera el tamaño máximo (3 MB)');
+      return ok(await importEstadoCuenta(ctx, { actor: session.userId, fileName, data }), 201);
     }
     if (parts.length === 2 && is('GET', '/runs/:id')) return ok(await getRunDetail(ctx.db, runId(b)));
     if (parts.length === 3 && c === 'step' && is('POST', '/runs/:id/step')) {

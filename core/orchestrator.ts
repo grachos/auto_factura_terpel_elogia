@@ -380,7 +380,7 @@ async function processMessage(tx: Queryable, runId: string, cfg: MailConfigRow, 
   await setOutcome(review ? 'needs_review' : 'imported');
 }
 
-async function insertAuthorization(
+export async function insertAuthorization(
   tx: Queryable,
   messageId: string,
   serviceId: string | null,

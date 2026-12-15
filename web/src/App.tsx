@@ -215,6 +215,34 @@ function Dashboard({ cfg, me, onLogout }: { cfg: PublicConfigDto; me: MeDto; onL
     }
   };
 
+  const [excelBusy, setExcelBusy] = useState(false);
+  const excelInput = useRef<HTMLInputElement>(null);
+  const uploadExcel = async () => {
+    const file = excelInput.current?.files?.[0];
+    if (!file) { setNotice({ kind: 'warn', text: 'Elija primero el archivo Excel del estado de cuenta.' }); return; }
+    if (file.size > 3_000_000) { setNotice({ kind: 'error', text: 'El archivo supera 3 MB.' }); return; }
+    setNotice(null);
+    setExcelBusy(true);
+    try {
+      const buf = new Uint8Array(await file.arrayBuffer());
+      let bin = '';
+      for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode(...buf.subarray(i, i + 0x8000));
+      const r = await api.importExcel(file.name, btoa(bin));
+      setNotice({
+        kind: r.needsReview + r.errors > 0 ? 'warn' : 'info',
+        text: `Excel «${file.name}»: ${r.rows} filas · ${r.imported} nuevas · ${r.duplicates} ya importadas · ${r.needsReview} para revisar${r.errors ? ` · ${r.errors} con error` : ''}.`,
+      });
+      if (excelInput.current) excelInput.current.value = '';
+      await refreshRuns();
+      setSelected(r.run.id);
+      await refreshDetail(r.run.id);
+    } catch (e) {
+      setNotice({ kind: 'error', text: errMsg(e) });
+    } finally {
+      setExcelBusy(false);
+    }
+  };
+
   const view = async (id: string) => {
     setSelected(id);
     try { await refreshDetail(id); } catch (e) { setNotice({ kind: 'error', text: errMsg(e) }); }
@@ -282,6 +310,18 @@ function Dashboard({ cfg, me, onLogout }: { cfg: PublicConfigDto; me: MeDto; onL
               {driving ? 'Importando…' : 'Importar'}
             </button>
           </div>
+          {canWrite && (
+            <div className="excel-upload" data-testid="excel-upload">
+              <h3>Subir estado de cuenta (Excel)</h3>
+              <p className="muted">Si los correos de Terpel no llegan, suba aquí su estado de cuenta (.xlsx). Cada fila se importa como si fuera el correo: los transportes ya importados con los mismos datos se marcan como duplicados y los que cambiaron quedan para revisar.</p>
+              <div className="row">
+                <input ref={excelInput} type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" data-testid="excel-file" />
+                <button className="primary" onClick={uploadExcel} disabled={excelBusy || driving !== null} data-testid="excel-button">
+                  {excelBusy ? 'Importando Excel…' : 'Importar Excel'}
+                </button>
+              </div>
+            </div>
+          )}
           {!canWrite && <p className="muted">Su rol es de solo lectura.</p>}
           {notice && (
             <div className={`alert ${notice.kind}`} role="status" data-testid="notice">
@@ -293,7 +333,7 @@ function Dashboard({ cfg, me, onLogout }: { cfg: PublicConfigDto; me: MeDto; onL
 
         {run && (
           <section className="card" aria-labelledby="run-title" data-testid="run-panel">
-            <h2 id="run-title">Ejecución {run.id.slice(0, 8)} · {run.dateFromLocal} a {run.dateToLocal}</h2>
+            <h2 id="run-title">Ejecución {run.id.slice(0, 8)} · {run.dateFromLocal} a {run.dateToLocal}{run.source === 'excel' && ` · Excel «${run.fileName ?? ''}»`}</h2>
             <p>
               Estado: <span data-testid="run-status"><Badge value={run.status} /></span> · Páginas: {run.pagesProcessed} · Excel: <Badge value={run.exportStatus} />
             </p>
@@ -370,7 +410,7 @@ function Dashboard({ cfg, me, onLogout }: { cfg: PublicConfigDto; me: MeDto; onL
                 {runs.map((r) => (
                   <tr key={r.id} data-testid="history-row">
                     <td>{new Date(r.createdAt).toLocaleString('es-CO')}</td>
-                    <td>{r.dateFromLocal} → {r.dateToLocal}</td>
+                    <td>{r.dateFromLocal} → {r.dateToLocal}{r.source === 'excel' && <span className="muted" title={r.fileName ?? ''}> · Excel</span>}</td>
                     <td><Badge value={r.status} /></td>
                     <td>{r.found}</td>
                     <td>{r.duplicates}</td>

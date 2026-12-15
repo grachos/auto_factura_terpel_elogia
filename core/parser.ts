@@ -63,7 +63,7 @@ export interface ParseIssue {
 
 export interface ParsedAuthorization {
   parserVersion: string;
-  templateVariant: 'html-table' | 'html-text' | 'plain-text';
+  templateVariant: 'html-table' | 'html-text' | 'plain-text' | 'excel';
   parseStatus: 'ok' | 'incomplete' | 'error';
   blockFound: boolean;
   transportNumber: string | null;

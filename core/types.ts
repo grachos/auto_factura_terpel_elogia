@@ -23,6 +23,19 @@ export interface RunDto {
   createdAt: string;
   startedAt: string | null;
   finishedAt: string | null;
+  /** Origen: correo (Graph) o estado de cuenta Excel subido. */
+  source: 'mail' | 'excel';
+  fileName: string | null;
+}
+
+/** Resultado de subir el estado de cuenta Excel de Terpel. */
+export interface ExcelImportResultDto {
+  run: RunDto;
+  rows: number;
+  imported: number;
+  duplicates: number;
+  needsReview: number;
+  errors: number;
 }
 
 export interface StepResultDto {

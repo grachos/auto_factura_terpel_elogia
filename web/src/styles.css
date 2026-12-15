@@ -82,3 +82,5 @@ ol.timeline { margin: 0; padding-left: 1.1rem; display: grid; gap: .35rem; font-
 @keyframes activity-slide { 0% { margin-left: -35%; } 100% { margin-left: 100%; } }
 @keyframes spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .activity-bar span, .spinner { animation-duration: 3s; } }
+.excel-upload { margin-top: 1rem; padding-top: .75rem; border-top: 1px solid var(--border, #ddd); }
+.excel-upload h3 { margin: 0 0 .25rem; font-size: 1rem; }

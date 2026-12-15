@@ -11,7 +11,7 @@ import { log } from '../core/logger.js';
 async function main(): Promise<void> {
   const ctx = await createContext();
   // Sin logger por defecto de Fastify: evita registrar URLs firmadas o cuerpos.
-  const app = Fastify({ logger: false, bodyLimit: 1_000_000 });
+  const app = Fastify({ logger: false, bodyLimit: 6_000_000 });
 
   // El cuerpo se deja en bruto: handleNode lo lee y valida.
   app.removeAllContentTypeParsers();

@@ -5,7 +5,7 @@ import type { ExportDto, IssueDto, MailConfigDto, Outcome, ResultRowDto, RunDeta
 const RUN_SELECT = `
   select r.id, c.mailbox, r.status, r.date_from_local::text as date_from_local, r.date_to_local::text as date_to_local,
          r.utc_start, r.utc_end_exclusive, r.pages_processed, r.found, r.imported, r.duplicates, r.needs_review,
-         r.ignored, r.export_status, r.error_code, r.created_at, r.started_at, r.finished_at
+         r.ignored, r.export_status, r.error_code, r.created_at, r.started_at, r.finished_at, r.source, r.file_name
     from import_runs r join mail_configs c on c.id = r.mail_config_id`;
 
 interface RunRow {
@@ -27,6 +27,8 @@ interface RunRow {
   created_at: Date;
   started_at: Date | null;
   finished_at: Date | null;
+  source: RunDto['source'];
+  file_name: string | null;
 }
 
 const iso = (d: Date | null): string | null => (d ? new Date(d).toISOString() : null);
@@ -51,6 +53,8 @@ function toRunDto(r: RunRow): RunDto {
     createdAt: iso(r.created_at) as string,
     startedAt: iso(r.started_at),
     finishedAt: iso(r.finished_at),
+    source: r.source ?? 'mail',
+    fileName: r.file_name ?? null,
   };
 }
 

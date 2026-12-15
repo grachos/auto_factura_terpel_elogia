@@ -2,7 +2,7 @@ import type {
   AdjustSettingsDto, ApplyPreviewDto, AssistedPlanDto, AssistedRunDetailDto, AssistedRunDto, ProposalDto, ProposalEventDto, RehearsalDto, WriterStatusDto,
   ApiErrorDto, MailConfigDto, MatchFilterDto, MeDto, PlaceAliasDto, PublicConfigDto, ReconParamsDto, ReconResultDto, ReconRunDetailDto,
   ManualCandidateDto, InvoiceDto, InvoicePlanDto, InvoiceRehearsalDto, InvoiceRunDetailDto, InvoiceRunDto, InvoiceSettingsDto,
-  ReconRunDto, ReconSettingsDto, ReconStepDto, RunDetailDto, RunDto, StepResultDto,
+  ReconRunDto, ReconSettingsDto, ReconStepDto, RunDetailDto, RunDto, StepResultDto, ExcelImportResultDto,
 } from '../../core/types';
 
 export interface AppUserDto {
@@ -81,6 +81,7 @@ export const api = {
   me: () => request<MeDto>('GET', '/api/me'),
   listRuns: () => request<{ runs: RunDto[] }>('GET', '/api/runs'),
   createRun: (dateFrom: string, dateTo: string) => request<RunDto>('POST', '/api/runs', { dateFrom, dateTo }),
+  importExcel: (fileName: string, contentBase64: string) => request<ExcelImportResultDto>('POST', '/api/runs/excel', { fileName, contentBase64 }),
   step: (id: string) => request<StepResultDto>('POST', `/api/runs/${id}/step`),
   detail: (id: string) => request<RunDetailDto>('GET', `/api/runs/${id}`),
   regenerate: (id: string) => request<{ status: 'ready' | 'failed' }>('POST', `/api/runs/${id}/export`),
