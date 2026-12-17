@@ -309,9 +309,22 @@ export async function generateProposals(deps: AdjustDeps, runId: string, actor: 
   for (const s of rows.rows) {
     const weightSource = s.weight_source ?? 'terpel';
     const gallonsRaw = weightSource === 'silogtran' ? s.rw : s.vol;
-    const t = computeTariff(s.nv, gallonsRaw);
+    const exact = computeTariff(s.nv, gallonsRaw);
     const home = states.get(s.remesa_code);
     const homeOk = home && !('error' in home) ? home : null;
+    // Si valor ÷ galones no da un decimal exacto, la tarifa se calcula sobre el PESO CUMPLIDO de la remesa
+    // (flete actual ÷ tarifa actual): Silogtran liquida flete = tarifa × peso cumplido, así el flete queda igual al valor de Terpel.
+    let t = exact;
+    let viaCumplido: string | null = null;
+    if (!exact.ok && homeOk && exact.code !== 'INVALID_INPUT') {
+      const cum = computeTariff(homeOk.flete, homeOk.tarifa);
+      const terpelGal = Number(gallonsRaw);
+      if (cum.ok && Number(cum.tariff) > 0 && terpelGal > 0 && Math.abs(Number(cum.tariff) - terpelGal) / terpelGal <= 0.05) {
+        const alt = computeTariff(s.nv, cum.tariff);
+        const g = normalizeNumberString(gallonsRaw);
+        if (alt.ok && g) { t = { ...alt, gallons: g }; viaCumplido = cum.tariff; }
+      }
+    }
     let reviewCode: string | null = null;
     let reviewDetail: string | null = null;
     if (!homeOk) { reviewCode = 'CURRENT_VALUES_UNAVAILABLE'; reviewDetail = `No se pudieron leer los valores reales de la remesa en Silogtran${home && 'error' in home ? ` (${home.error})` : ''}; no se asumen`; }
@@ -329,13 +342,16 @@ export async function generateProposals(deps: AdjustDeps, runId: string, actor: 
     const lines: ProposalLineDto[] = [
       { field: 'pesoRemesa', label: 'Peso Remesa', current: homeOk?.peso ?? null, proposed: gallons, rule: weightSource === 'silogtran' ? 'Volumen de Terpel en 0: se conserva el peso de Silogtran' : 'Peso Remesa = galones indicados por Terpel' },
       { field: 'cantidadRemesa', label: 'Cantidad Remesa', current: homeOk?.pesoBruto ?? null, proposed: gallons, rule: 'Cantidad Remesa = Peso Remesa (en la consulta de la remesa es la columna «Peso Bruto»)' },
-      { field: 'nuevaTarifa', label: 'Nueva Tarifa', current: homeOk?.tarifa ?? null, proposed: t.ok ? t.tariff : null, rule: 'Valor neto de Terpel ÷ galones, decimal exacto de hasta 12 caracteres (punto decimal)' },
+      { field: 'nuevaTarifa', label: 'Nueva Tarifa', current: homeOk?.tarifa ?? null, proposed: t.ok ? t.tariff : null, rule: viaCumplido
+        ? `Valor de Terpel ÷ peso cumplido de la remesa (${viaCumplido}); valor ÷ galones no da un decimal exacto. Flete = tarifa × peso cumplido = valor de Terpel`
+        : 'Valor neto de Terpel ÷ galones, decimal exacto de hasta 12 caracteres (punto decimal)' },
       { field: 'totalRemesa', label: 'Total de la remesa (flete)', current: curT, proposed: target, rule: 'Referencia: tarifa × galones debe reproducir el valor de Terpel (el flete se lee en la consulta de la remesa)' },
     ];
     const elig = autoEligibility({
       resultStatus: 'MATCH_WITH_DIFFERENCES', candidateCount: s.candidate_ids.length, differences: s.differences, weightSource, terpelVolume: s.vol,
       tariffOk: t.ok && !!homeOk, recordStatus: s.sstatus, invoice: s.invoice, complete: !!(s.remesa_code && s.transport_number && gallons && target),
     });
+    if (viaCumplido) { elig.eligible = false; elig.reasons.push('Tarifa calculada sobre el peso cumplido: solo aprobación manual'); }
     const key = keyOf(s.service_id, s.authorization_id, gallons ?? '-', t.ok && reviewCode !== 'CURRENT_VALUES_UNAVAILABLE' ? t.tariff : `x:${reviewCode}`, target ?? '-');
     const status: ProposalStatus = reviewCode ? 'needs_review' : 'proposed';
     if (reviewCode) sum.needsReview += 1;

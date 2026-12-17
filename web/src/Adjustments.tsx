@@ -264,7 +264,7 @@ function FragmentRows(props: {
               {p.reversalValues && <p className="muted" data-testid="adj-reversal-values">Valores de reversa guardados: peso {p.reversalValues.peso}, cantidad {p.reversalValues.cantidad}, tarifa {p.reversalValues.tarifa}.</p>}
               {p.kind === 'reversal' && <div className="alert warn">Esta es una REVERSA de otro ajuste.</div>}
               {props.preview && props.preview.proposalId === p.id && (
-                <pre className="mono" data-testid="adj-preview">{JSON.stringify(props.preview.payload, null, 2)}{'\n'}{props.preview.simulated ? '(simulado: no se envía a Silogtran)' : `Cuenta: ${props.preview.accountUser ?? '—'}`}{props.preview.blocked ? `\nBloqueada: ${props.preview.blocked}` : ''}</pre>
+                <pre className="mono" data-testid="adj-preview">{props.preview.payload ? JSON.stringify(props.preview.payload, null, 2) : 'Sin datos para enviar: la propuesta está bloqueada (ver «Requiere revisión»).'}{'\n'}{props.preview.simulated ? '(simulado: no se envía a Silogtran)' : `Cuenta: ${props.preview.accountUser ?? '—'}`}{props.preview.blocked ? `\nBloqueada: ${props.preview.blocked}` : ''}</pre>
               )}
             </div>
             <div>

@@ -431,4 +431,18 @@ describe('ajustes de tarifa (API)', () => {
     await generate();
     expect((await list()).find((p) => p.transportNumber === 'T-L' && p.status !== 'stale')).toMatchObject({ status: 'needs_review' });
   });
+
+  it('tarifa no exacta sobre galones: se calcula sobre el peso cumplido (flete ÷ tarifa) y queda solo manual', async () => {
+    await seedService({ t: 'T-C', date: '2026-12-03', driver: '0000000021', vol: 10000.06, value: 2350014 });
+    rows.push(sRow(21, '21', '2026-12-01', 10500, '2350000', { remesa_tarifa: '235' }));
+    ctx.silog = new MockSilogtranSource(rows);
+    const prev = runId;
+    runId = await reconcile('2026-12-01', '2026-12-05');
+    await generate();
+    const c = await byT('T-C');
+    expect(c).toMatchObject({ status: 'proposed', reviewCode: null, tariff: '235.0014', gallons: '10000.06', targetValue: '2350014', autoEligible: false });
+    expect(c.lines.find((l) => l.field === 'nuevaTarifa')?.rule).toContain('peso cumplido');
+    runId = prev;
+  });
 });
+
