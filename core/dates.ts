@@ -27,13 +27,14 @@ function parseLocalDate(value: string, label: string): DateTime {
 }
 
 /** Rango [inicio del día inicial, inicio del día siguiente al final) de Bogotá convertido a UTC. */
-export function utcRangeForLocalDates(dateFromLocal: string, dateToLocal: string): UtcRange {
+/** maxDays: límite del rango (las búsquedas en el correo lo usan; el Excel no, porque solo registra fechas). */
+export function utcRangeForLocalDates(dateFromLocal: string, dateToLocal: string, maxDays: number = MAX_RANGE_DAYS): UtcRange {
   const from = parseLocalDate(dateFromLocal, 'La fecha inicial');
   const to = parseLocalDate(dateToLocal, 'La fecha final');
   if (to < from) throw new DateRangeError('La fecha final no puede ser anterior a la inicial');
   const endExclusive = to.plus({ days: 1 }).startOf('day');
-  if (endExclusive.diff(from, 'days').days > MAX_RANGE_DAYS) {
-    throw new DateRangeError(`El rango no puede superar ${MAX_RANGE_DAYS} días`);
+  if (endExclusive.diff(from, 'days').days > maxDays) {
+    throw new DateRangeError(`El rango no puede superar ${maxDays} días`);
   }
   return {
     dateFromLocal,

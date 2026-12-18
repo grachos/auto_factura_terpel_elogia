@@ -144,6 +144,10 @@ describe('importación del estado de cuenta (PGlite)', () => {
     const issue = (await db.query<{ detail: string }>(`select detail from import_issues where run_id = $1 and code = 'ROW_FAILED'`, [r.run.id])).rows[0];
     expect(issue?.detail).toContain('6008700099');
     await db.query('drop trigger t_fail on authorizations');
+    // Un estado de cuenta puede abarcar más de un año (el correo limita a 366 días; el Excel no).
+    const old: R = { ...ok, t: '6008700096', exp: '4300096', hoja: '1005700096', date: new Date(Date.UTC(2025, 0, 5)) };
+    const r2 = await importEstadoCuenta(d(), { actor: 't', fileName: 'anual.xlsx', data: await book([old, { ...ok, t: '6008700095', exp: '4300095', hoja: '1005700095' }]) });
+    expect(r2.rows).toBe(2);
     const row = { rowNumber: 2, values: { transport: '6008700097', startDate: '12/15/2026' }, raw: {} } as unknown as Parameters<typeof rowToParsed>[0];
     expect(rowToParsed(row, PLACES).parsed.serviceDate).toBeNull();
   });

@@ -288,7 +288,7 @@ export async function importEstadoCuenta(
   const today = new Date().toISOString().slice(0, 10);
   const from = dates[0] ?? today;
   const to = dates[dates.length - 1] ?? today;
-  const range = utcRangeForLocalDates(from, to);
+  const range = utcRangeForLocalDates(from, to, Number.POSITIVE_INFINITY); // un estado de cuenta puede abarcar más de un año
   const fileSha = createHash('sha256').update(input.data).digest('hex');
   const fileName = input.fileName.replace(/[^\w .()-]+/g, '_').slice(0, 120) || 'estado-de-cuenta.xlsx';
 
