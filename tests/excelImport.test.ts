@@ -132,4 +132,20 @@ describe('importación del estado de cuenta (PGlite)', () => {
     const issue = (await db.query<{ detail: string }>(`select detail from import_issues where run_id = $1 and code = 'CORRECTED_AUTHORIZATION'`, [r.run.id])).rows[0];
     expect(issue?.detail).toContain('net_value');
   });
+
+  it('una fila que la base rechaza no tumba la carga; una fecha imposible no se acepta', async () => {
+    await db.query(`create or replace function t_fail() returns trigger language plpgsql as $$ begin if new.transport_number = '6008700099' then raise exception 'boom' using errcode = '23514'; end if; return new; end $$`);
+    await db.query(`create trigger t_fail before insert on authorizations for each row execute function t_fail()`);
+    const bad: R = { t: '6008700099', date: new Date(Date.UTC(2026, 11, 2)), exp: '4300099', ref: '6008700099SANTAMARTA BARRANCABERMEJ', qty: 10002, net: 4300099, plate: 'AAA112', drv: '12346', hoja: '1005700099' };
+    const ok: R = { ...bad, t: '6008700098', exp: '4300098', hoja: '1005700098' };
+    const r = await importEstadoCuenta(d(), { actor: 't', fileName: 'EC ELOGIA.XLSX', data: await book([bad, ok]) });
+    expect(r).toMatchObject({ rows: 2, errors: 1 });
+    expect(r.imported + r.needsReview).toBe(1);
+    const issue = (await db.query<{ detail: string }>(`select detail from import_issues where run_id = $1 and code = 'ROW_FAILED'`, [r.run.id])).rows[0];
+    expect(issue?.detail).toContain('6008700099');
+    await db.query('drop trigger t_fail on authorizations');
+    const row = { rowNumber: 2, values: { transport: '6008700097', startDate: '12/15/2026' }, raw: {} } as unknown as Parameters<typeof rowToParsed>[0];
+    expect(rowToParsed(row, PLACES).parsed.serviceDate).toBeNull();
+  });
 });
+

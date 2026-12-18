@@ -111,11 +111,17 @@ export async function readEstadoCuenta(data: Buffer): Promise<ExcelRow[]> {
 
 /** «2026-11-21», «21.11.2026» o «21/11/2026» → AAAA-MM-DD. */
 function toIsoDate(s: string): string | null {
+  let iso: string | null = null;
   let m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s);
-  if (m) return `${m[1]}-${m[2]}-${m[3]}`;
-  m = /^(\d{1,2})[./-](\d{1,2})[./-](\d{4})$/.exec(s);
-  if (m) return `${m[3]}-${(m[2] as string).padStart(2, '0')}-${(m[1] as string).padStart(2, '0')}`;
-  return null;
+  if (m) iso = `${m[1]}-${m[2]}-${m[3]}`;
+  else {
+    m = /^(\d{1,2})[./-](\d{1,2})[./-](\d{4})$/.exec(s);
+    if (m) iso = `${m[3]}-${(m[2] as string).padStart(2, '0')}-${(m[1] as string).padStart(2, '0')}`;
+  }
+  // Solo fechas reales del calendario (un 12/15/2026 en formato EE. UU. no se acepta).
+  if (!iso) return null;
+  const d = new Date(`${iso}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === iso ? iso : null;
 }
 
 /** Número del Excel: llega como número nativo ("10213", "2432015.5"); también admite "1.234,56". */
@@ -286,6 +292,7 @@ export async function importEstadoCuenta(
   const fileSha = createHash('sha256').update(input.data).digest('hex');
   const fileName = input.fileName.replace(/[^\w .()-]+/g, '_').slice(0, 120) || 'estado-de-cuenta.xlsx';
 
+  let failed = 0;
   const runId = await deps.db.transaction(async (tx) => {
     const run = await tx.query<{ id: string }>(
       `insert into import_runs (mail_config_id, requested_by, date_from_local, date_to_local, utc_start, utc_end_exclusive,
@@ -294,13 +301,29 @@ export async function importEstadoCuenta(
       [cfg.id, input.actor, from, to, range.utcStart.toISOString(), range.utcEndExclusive.toISOString(), fileName],
     );
     const id = run.rows[0]?.id as string;
-    for (const p of prepared) await processRow(tx, id, cfg.business_key_strategy, fileName, p);
+    // Cada fila en su propio punto de guardado: una fila que la base rechaza no tumba toda la carga; queda registrada.
+    for (const p of prepared) {
+      await tx.query('savepoint excel_row');
+      try {
+        await processRow(tx, id, cfg.business_key_strategy, fileName, p);
+        await tx.query('release savepoint excel_row');
+      } catch (e) {
+        await tx.query('rollback to savepoint excel_row');
+        const err = e as { code?: string; constraint?: string; column?: string };
+        const tech = [err.code, err.constraint, err.column].filter(Boolean).join(' / ') || (e instanceof Error ? e.name : 'error');
+        log('excel_import.row_failed', { runId: id, row: p.row.rowNumber, state: err.code ?? null, constraint: err.constraint ?? null, column: err.column ?? null });
+        await tx.query(`insert into import_issues (run_id, message_id, authorization_id, code, severity, field, detail) values ($1,null,null,'ROW_FAILED','error',null,$2)`,
+          [id, `Fila ${p.row.rowNumber} (transporte ${p.parsed.transportNumber ?? '?'}) no se pudo importar (${tech}); el resto del archivo sí se importó`]);
+        failed += 1;
+      }
+    }
     await tx.query(
       `update import_runs set
           found = (select count(*) from run_messages where run_id = $1),
           imported = (select count(*) from run_messages where run_id = $1 and outcome = 'imported'),
           duplicates = (select count(*) from run_messages where run_id = $1 and outcome = 'duplicate'),
-          needs_review = (select count(*) from run_messages where run_id = $1 and outcome in ('needs_review','parse_error')),
+          needs_review = (select count(*) from run_messages where run_id = $1 and outcome in ('needs_review','parse_error'))
+                       + (select count(*) from import_issues where run_id = $1 and code = 'ROW_FAILED'),
           ignored = 0
         where id = $1`,
       [id],
@@ -318,7 +341,7 @@ export async function importEstadoCuenta(
   const outcomes = await deps.db.query<{ outcome: Outcome; n: string }>(`select outcome, count(*)::text as n from run_messages where run_id = $1 group by outcome`, [runId]);
   const by = (o: Outcome): number => Number(outcomes.rows.find((r) => r.outcome === o)?.n ?? 0);
   log('excel_import.done', { runId, rows: rows.length });
-  return { run, rows: rows.length, imported: by('imported'), duplicates: by('duplicate'), needsReview: by('needs_review'), errors: by('parse_error') };
+  return { run, rows: rows.length, imported: by('imported'), duplicates: by('duplicate'), needsReview: by('needs_review'), errors: by('parse_error') + failed };
 }
 
 async function processRow(
